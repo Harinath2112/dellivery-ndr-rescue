@@ -9,9 +9,21 @@ from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.config import get_settings
 from app.database import Base, get_db
 from app.main import app
 from app.services.auth import require_dashboard_auth
+
+
+@pytest.fixture(autouse=True)
+def _isolate_unit_tests(monkeypatch):
+    """Keep pytest unit tests deterministic and offline."""
+    get_settings.cache_clear()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(settings, "enable_background_worker", False)
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture()

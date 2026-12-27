@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from typing import Any, Optional
 
 from google import genai
@@ -308,16 +309,34 @@ def process_customer_message(
     )
 
     client = genai.Client(api_key=settings.gemini_api_key)
-    response = client.models.generate_content(
-        model=settings.gemini_model,
-        contents=user_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=ExtractedOutcome,
-            temperature=0.2,
-        ),
-    )
+    response = None
+    for attempt in range(2):
+        try:
+            response = client.models.generate_content(
+                model=settings.gemini_model,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    response_mime_type="application/json",
+                    response_schema=ExtractedOutcome,
+                    temperature=0.2,
+                ),
+            )
+            break
+        except Exception as exc:
+            msg = str(exc)
+            is_rate_limit = "429" in msg or "RESOURCE_EXHAUSTED" in msg
+            if is_rate_limit and attempt == 0:
+                delay_match = re.search(r"retry in (\d+(?:\.\d+)?)s", msg, re.IGNORECASE)
+                wait_s = min(15.0, float(delay_match.group(1))) if delay_match else 5.0
+                logger.warning("Gemini 429 rate limit hit; respecting retry delay (sleeping %.1fs)", wait_s)
+                time.sleep(wait_s)
+                continue
+            logger.warning("Gemini API call failed (%s); falling back to deterministic extractor.", type(exc).__name__)
+            return _fallback_extract(ndr, conv, customer_text), 0, 0, 0.0
+
+    if response is None:
+        return _fallback_extract(ndr, conv, customer_text), 0, 0, 0.0
 
     usage = getattr(response, "usage_metadata", None)
     in_tok = getattr(usage, "prompt_token_count", 0) or 0

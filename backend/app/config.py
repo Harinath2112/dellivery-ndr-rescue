@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     enable_background_worker: bool = True
 
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        env_file=(".env", "../.env", "backend/.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
